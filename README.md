@@ -4,6 +4,15 @@ These files aim for the FriendlyELEC **NanoPi R5C** (RK3568B2, 2x RTL8125B 2.5Gb
 
 Based on OPNsense 26.7 "Xenial Xenops" (FreeBSD 15.1). The default build is the latest version validated from the original repository, **26.7.4**. R5C images retain the original repository's `realtek-re-kmod198` driver. After the PCIe fixes, the newer 1102.01 module attached both RTL8125B controllers and advertised 2.5GbE, but its first board test blocked during OPNsense interface initialization before LAN addressing, DHCP, or the Web UI. The 1.98 driver has completed a routed hardware boot and remains the safer base for performance tuning.
 
+## NanoPi R5C release downloads
+
+| Goal | Release |
+| --- | --- |
+| Run OPNsense from a microSD card | [v0.1.4 — SD-card boot](https://github.com/alexanderjlynn/opnsense-r5c/releases/tag/v0.1.4) |
+| Install OPNsense automatically to onboard eMMC | [v0.1.5 — eMMC installer](https://github.com/alexanderjlynn/opnsense-r5c/releases/tag/v0.1.5) |
+
+The v0.1.5 installer boots FriendlyELEC eFlasher from microSD and **erases the onboard eMMC on startup**. It writes the same OPNsense 26.7.11p1 RGE disk image as v0.1.4. Use an 8 GB or larger installer card and remove it after eFlasher reports completion. See the v0.1.5 release for the MASK button, LED signals and first-boot instructions. SD boot was tested on hardware. The installer image and embedded payload were verified offline, and eMMC boot awaits board validation. [Installer build instructions](release-26.7.11p1/emmc-installer.md)
+
 ## Boot / storage notes for the R5C
 
 - There is no `sysutils/u-boot-nanopi-r5c` port in the FreeBSD ports tree (only r5s), so `1.1-fetch_update.sh` creates a local slave port of `sysutils/u-boot-master` (see `arm64-opnsense-build/u-boot-nanopi-r5c/`) and builds it from the ports tree.
