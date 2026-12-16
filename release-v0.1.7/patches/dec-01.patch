@@ -1,0 +1,72 @@
+From: Alex A. Mihaylov <minimumlaw@rambler.ru>
+Date: Mon,  7 Dec 2026 12:51:14 +0300
+Subject: [PATCH 1/4] phy: rockchip: inno-usb2: enable 480M clock and host mode
+ on RK3568 usb2phy1
+
+On RK3568, the second USB 2.0 PHY block (usb2phy1 at 0xfe8b0000) is
+wired exclusively to the USB 2.0 EHCI/OHCI host controllers
+(usb_host0 and usb_host1). However, two issues prevent devices attached
+to the usb_host0 port (wired to usb2phy1_otg) from being enumerated in
+U-Boot:
+
+1. The 480 MHz UTMI clock output (clkout_ctl) is not enabled when
+   phy_power_on() runs prior to clock consumer initialization.
+2. Unlike Linux, U-Boot does not run an OTG state machine, leaving
+   usb2phy1_otg in its default OTG/device state without host-mode
+   UTMI signaling (utmi_sel, iddig=0, bvalid, vbusvalid, termselect,
+   xcvrselect) and port routing enabled in usb2phy1_grf.
+
+Ensure clkout_ctl is enabled during rockchip_usb2phy_power_on() if not
+already active, and add declarative register fields (utmi_host, otg_en)
+to force host mode on the RK3568 usb2phy1 OTG port.
+
+Signed-off-by: Alex A. Mihaylov <minimumlaw@rambler.ru>
+---
+ drivers/phy/rockchip/phy-rockchip-inno-usb2.c | 17 +++++++++++++++--
+ 1 file changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/phy/rockchip/phy-rockchip-inno-usb2.c b/drivers/phy/rockchip/phy-rockchip-inno-usb2.c
+index f80b278933..74b134cd2a 100644
+--- a/drivers/phy/rockchip/phy-rockchip-inno-usb2.c
++++ b/drivers/phy/rockchip/phy-rockchip-inno-usb2.c
+@@ -35,6 +35,8 @@ struct usb2phy_reg {
+ 
+ struct rockchip_usb2phy_port_cfg {
+ 	struct usb2phy_reg	phy_sus;
++	struct usb2phy_reg	utmi_host;
++	struct usb2phy_reg	otg_en;
+ };
+ 
+ struct rockchip_usb2phy_cfg {
+@@ -102,8 +104,17 @@ static int rockchip_usb2phy_power_on(struct phy *phy)
+ 
+ 	property_enable(priv->reg_base, &port_cfg->phy_sus, false);
+ 
+-	/* waiting for the utmi_clk to become stable */
+-	usleep_range(1500, 2000);
++	if (!property_enabled(priv->reg_base, &priv->phy_cfg->clkout_ctl)) {
++		property_enable(priv->reg_base, &priv->phy_cfg->clkout_ctl, true);
++		usleep_range(1200, 1300);
++	}
++
++	/* Force host mode on OTG-capable ports wired strictly as USB hosts */
++	property_enable(priv->reg_base, &port_cfg->utmi_host, true);
++	property_enable(priv->reg_base, &port_cfg->otg_en, true);
++
++	/* waiting for the utmi_clk and port debounce to become stable */
++	usleep_range(15000, 20000);
+ 
+ 	return 0;
+ }
+@@ -472,6 +483,8 @@ static const struct rockchip_usb2phy_cfg rk3568_phy_cfgs[] = {
+ 		.port_cfgs	= {
+ 			[USB2PHY_PORT_OTG] = {
+ 				.phy_sus	= { 0x0000, 1, 0, 2, 1 },
++				.utmi_host	= { 0x0000, 11, 4, 0x00, 0xdd },
++				.otg_en		= { 0x000c, 4, 0, 0x00, 0x19 },
+ 			},
+ 			[USB2PHY_PORT_HOST] = {
+ 				.phy_sus	= { 0x0004, 1, 0, 2, 1 },
+-- 
+2.53.0
+

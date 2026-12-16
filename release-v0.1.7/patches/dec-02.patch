@@ -1,0 +1,71 @@
+From: Alex A. Mihaylov <minimumlaw@rambler.ru>
+Date: Mon,  7 Dec 2026 12:51:15 +0300
+Subject: [PATCH 2/4] video: allocate framebuffer in pre_probe if drv->bind
+ sets plat->size
+
+In Driver Model, uclass_post_bind() is invoked before the driver's own
+bind() callback. When a video driver is bound after relocation and
+calculates its required framebuffer size inside drv->bind() (such as
+rk_vop2_bind()), video_post_bind() sees plat->size == 0 and skips
+allocating plat->base from the reserved [gd->video_bottom, gd->video_top]
+window.
+
+Add a video_pre_probe() hook that claims the framebuffer from
+uc_priv->video_ptr once drv->bind() has populated plat->size and before
+drv->probe() programs the hardware DMA base address.
+
+Signed-off-by: Alex A. Mihaylov <minimumlaw@rambler.ru>
+---
+ drivers/video/video-uclass.c | 29 +++++++++++++++++++++++++++++
+ 1 file changed, 29 insertions(+)
+
+diff --git a/drivers/video/video-uclass.c b/drivers/video/video-uclass.c
+index 228d6bacc5..b64ec7f2c1 100644
+--- a/drivers/video/video-uclass.c
++++ b/drivers/video/video-uclass.c
+@@ -741,6 +741,34 @@ static int video_post_probe(struct udevice *dev)
+ 	return 0;
+ };
+ 
++/* Before probe, allocate buffer if drv->bind set plat->size after post_bind */
++static int video_pre_probe(struct udevice *dev)
++{
++	struct video_uc_plat *plat = dev_get_uclass_plat(dev);
++	struct video_uc_priv *uc_priv = uclass_get_priv(dev->uclass);
++	ulong addr;
++	ulong size;
++
++	if (!(gd->flags & GD_FLG_RELOC) || plat->base || !plat->size)
++		return 0;
++
++	if (!uc_priv->video_ptr)
++		uc_priv->video_ptr = gd->video_top;
++
++	addr = uc_priv->video_ptr;
++	size = alloc_fb(dev, &addr);
++	if (addr < gd->video_bottom) {
++		printf("Video device '%s' cannot allocate frame buffer memory - ensure the device is set up before relocation\n",
++		       dev->name);
++		return -ENOSPC;
++	}
++	debug("%s: Claiming %lx bytes at %lx for video device '%s'\n",
++	      __func__, size, addr, dev->name);
++	uc_priv->video_ptr = addr;
++
++	return 0;
++}
++
+ /* Post-relocation, allocate memory for the frame buffer */
+ static int video_post_bind(struct udevice *dev)
+ {
+@@ -794,6 +822,7 @@ UCLASS_DRIVER(video) = {
+ 	.name		= "video",
+ 	.flags		= DM_UC_FLAG_SEQ_ALIAS,
+ 	.post_bind	= video_post_bind,
++	.pre_probe	= video_pre_probe,
+ 	.post_probe	= video_post_probe,
+ 	.priv_auto	= sizeof(struct video_uc_priv),
+ 	.per_device_auto	= sizeof(struct video_priv),
+-- 
+2.53.0
+
