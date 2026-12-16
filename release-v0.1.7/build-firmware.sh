@@ -27,7 +27,7 @@ SHA256
 
 tar -xzf u-boot.tar.gz
 cd "u-boot-$uboot"
-for patch in "$here"/patches/july-*.patch "$here"/patches/dec-*.patch "$here/patches/r5c-edid-budget.patch"; do
+for patch in "$here"/patches/july-*.patch "$here"/patches/dec-*.patch "$here/patches/r5c-edid-budget.patch" "$here/patches/r5c-hdmi-diagnostics.patch"; do
     git apply "$patch"
 done
 
@@ -39,7 +39,7 @@ scripts/kconfig/merge_config.sh -m .config \
     "$here/../arm64-opnsense-build/u-boot-nanopi-r5c/files/sd_emmc_diagnostic_fragment" \
     "$here/console.config"
 make olddefconfig
-for option in VIDEO VIDEO_ROCKCHIP DISPLAY_ROCKCHIP_HDMI USB_KEYBOARD CONSOLE_MUX USE_PREBOOT EFI_LOADER; do
+for option in VIDEO VIDEO_ROCKCHIP DISPLAY_ROCKCHIP_HDMI USB_KEYBOARD CONSOLE_MUX CONSOLE_RECORD FAT_WRITE USE_PREBOOT EFI_LOADER; do
     grep -Fx "CONFIG_$option=y" .config
 done
 grep -Fx '# CONFIG_VIDEO_REMOVE is not set' .config

@@ -1,6 +1,8 @@
-# NanoPi R5C v0.1.7 HDMI and USB console test
+# NanoPi R5C v0.1.7 HDMI and USB console test 2
 
 This SD image uses the v0.1.6 OPNsense system. Its U-Boot firmware initializes RK3568 VOP2 and HDMI, exposes the framebuffer through EFI GOP, and keeps the display active through the FreeBSD handoff. The firmware starts USB and enables the keyboard on its console. A USB2 PHY patch enables the UTMI clock and host mode for the RK3568 port associated with the OHCI descriptor failures in the v0.1.6 board log.
+
+The first board test attached a Dell KB216 keyboard as `hkbd0`. FreeBSD reported `VT: init without driver` and had no `/dev/ttyv0`. Test 2 increases the HDMI hot-plug probe timeout, tries 720p60 when a connected monitor's EDID fails, and records the probe and EFI GOP registration on the SD card.
 
 The assembly script replaces only the U-Boot FIT at 8 MiB. It verifies the official v0.1.6 SHA-256 and compares every byte outside the new FIT. The R5C's original SPL, partition table, EFI loader and OPNsense filesystem are preserved. The FIT carries the rebuilt U-Boot, its R5C device tree and Rockchip BL31 v1.46.
 
@@ -29,6 +31,6 @@ The documented build reproduced the FIT byte for byte. All eight FIT component h
 ## Board validation
 
 1. Verify the image checksum and flash it to a spare microSD. Connect an HDMI monitor and a wired USB keyboard directly to the R5C before power-on.
-2. Look for the v0.1.7 banner in U-Boot. Let it continue into the FreeBSD loader and OPNsense menu. Record the last visible stage if the display goes blank.
+2. Look for the v0.1.7 HDMI diagnostic banner in U-Boot. Let it continue into the FreeBSD loader and OPNsense menu. Record the last visible stage if the display goes blank.
 3. At the OPNsense console, use the keyboard to select a menu entry. If input fails, test the other USB port. Keyboard attachment appears as `ukbd` or `hkbd` in the logs. Menu input confirms that keystrokes reach the console.
-4. After a clean shutdown, collect `R5CCON.TXT` and `R5CRC.TXT` from MSDOSBOOT. A working framebuffer handoff should show `VT(efifb)` and `/dev/ttyv0`. `R5CEFI.OK` marks the firmware's handoff to the EFI loader.
+4. After a clean shutdown, collect `R5CVID.TXT`, `R5CCON.TXT`, and `R5CRC.TXT` from MSDOSBOOT. `R5CV017.OK` identifies test 2, and `R5CVID.TXT` records the hot-plug result, mode setup and whether U-Boot installed EFI GOP. A working framebuffer handoff should show `VT(efifb)` and `/dev/ttyv0`. `R5CEFI.OK` marks the firmware's handoff to the EFI loader.

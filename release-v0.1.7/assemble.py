@@ -13,7 +13,7 @@ FIT_OFFSET = 8 * MIB
 FIT_SLOT_SIZE = 4 * MIB
 FIT_MAGIC = bytes.fromhex("d00dfeed")
 BASE_SHA256 = "c00e18ecd4dca7d650f2ae3acf022330d8d74982bc8f706ec690a15eb92e67f1"
-ASSET_NAME = "OPNsense-26.7.11p1-R5C-v0.1.7-HDMI-test.img.gz"
+ASSET_NAME = "OPNsense-26.7.11p1-R5C-v0.1.7-HDMI-test2.img.gz"
 
 
 def sha256(path):

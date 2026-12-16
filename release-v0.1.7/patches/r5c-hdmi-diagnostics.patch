@@ -1,0 +1,207 @@
+diff --git a/drivers/video/dw_hdmi.c b/drivers/video/dw_hdmi.c
+index 1bf65fbd..6ed68f62 100644
+--- a/drivers/video/dw_hdmi.c
++++ b/drivers/video/dw_hdmi.c
+@@ -924,6 +924,7 @@ int dw_hdmi_phy_cfg(struct dw_hdmi *hdmi, uint mpixelclock)
+ 
+ int dw_hdmi_phy_wait_for_hpd(struct dw_hdmi *hdmi)
+ {
++	unsigned int timeout = hdmi->hpd_timeout_ms ?: 300;
+ 	ulong start;
+ 
+ 	start = get_timer(0);
+@@ -931,7 +932,7 @@ int dw_hdmi_phy_wait_for_hpd(struct dw_hdmi *hdmi)
+ 		if (hdmi_get_plug_in_status(hdmi))
+ 			return 0;
+ 		udelay(100);
+-	} while (get_timer(start) < 300);
++	} while (get_timer(start) < timeout);
+ 
+ 	return -1;
+ }
+diff --git a/drivers/video/rockchip/rk3568_hdmi.c b/drivers/video/rockchip/rk3568_hdmi.c
+index 4fd164cd..c599aa3a 100644
+--- a/drivers/video/rockchip/rk3568_hdmi.c
++++ b/drivers/video/rockchip/rk3568_hdmi.c
+@@ -78,7 +78,11 @@ static int rk3568_hdmi_probe(struct udevice *dev)
+ 	struct rk3568_grf *grf = priv->grf;
+ 	struct rk3568_cru *cru = rockchip_get_cru();
+ 	struct clk ref_clk;
++	bool r5c = of_machine_is_compatible("friendlyarm,nanopi-r5c");
++	int ret;
+ 
++	if (r5c)
++		priv->hdmi.hpd_timeout_ms = 1500;
+ 	rk3568_hdmi_enable_supplies(dev);
+ 
+ 	/*
+@@ -101,7 +105,10 @@ static int rk3568_hdmi_probe(struct udevice *dev)
+ 
+ 	writel(RK3568_IO_DDC_IN_MSK, &grf->vo_con1);
+ 
+-	return rk_hdmi_probe(dev);
++	ret = rk_hdmi_probe(dev);
++	if (r5c)
++		printf("R5C HDMI hot-plug probe: %d\n", ret);
++	return ret;
+ }
+ 
+ static const struct dm_display_ops rk3568_hdmi_ops = {
+diff --git a/drivers/video/rockchip/rk_vop2.c b/drivers/video/rockchip/rk_vop2.c
+index efdbc883..e87856c5 100644
+--- a/drivers/video/rockchip/rk_vop2.c
++++ b/drivers/video/rockchip/rk_vop2.c
+@@ -409,17 +409,21 @@ static int rk_display_init(struct udevice *dev, ulong fbbase, ofnode vp_node)
+ 
+ 	ret = display_read_timing(disp, &timing);
+ 	if (ret) {
+-		debug("%s: Failed to read timings\n", __func__);
+-		return ret;
++		if (vop_id != VOP_MODE_HDMI ||
++		    !of_machine_is_compatible("friendlyarm,nanopi-r5c"))
++			return ret;
++
++		printf("R5C HDMI EDID failed (%d), trying 720p60\n", ret);
++		memset(&timing, 0, sizeof(timing));
+ 	}
+ 
+-	if (timing.hactive.typ > CONFIG_VIDEO_ROCKCHIP_MAX_XRES ||
++	if (ret || timing.hactive.typ > CONFIG_VIDEO_ROCKCHIP_MAX_XRES ||
+ 	    timing.vactive.typ > CONFIG_VIDEO_ROCKCHIP_MAX_YRES) {
+ 		debug("%s: Mode %dx%d exceeds max %dx%d, using fallback\n",
+ 		      __func__, timing.hactive.typ, timing.vactive.typ,
+ 		      CONFIG_VIDEO_ROCKCHIP_MAX_XRES,
+ 		      CONFIG_VIDEO_ROCKCHIP_MAX_YRES);
+-		if (CONFIG_VIDEO_ROCKCHIP_MAX_XRES >= 1920 &&
++		if (!ret && CONFIG_VIDEO_ROCKCHIP_MAX_XRES >= 1920 &&
+ 		    CONFIG_VIDEO_ROCKCHIP_MAX_YRES >= 1080) {
+ 			timing.pixelclock.typ = 148500000;
+ 			timing.hactive.typ = 1920;
+@@ -486,6 +490,11 @@ static int rk_display_init(struct udevice *dev, ulong fbbase, ofnode vp_node)
+ 	rkvop2_mode_set(dev, &timing, vop_id, port_id, platdata);
+ 
+ 	ret = display_enable(disp, 1 << l2bpp, &timing);
++	if (vop_id == VOP_MODE_HDMI &&
++	    of_machine_is_compatible("friendlyarm,nanopi-r5c"))
++		printf("R5C HDMI mode %ux%u, pixel clock %u, enable: %d\n",
++		       timing.hactive.typ, timing.vactive.typ, timing.pixelclock.typ,
++		       ret);
+ 	if (ret)
+ 		return ret;
+ 
+diff --git a/include/dw_hdmi.h b/include/dw_hdmi.h
+index fab5aafe..221c37b5 100644
+--- a/include/dw_hdmi.h
++++ b/include/dw_hdmi.h
+@@ -546,6 +546,7 @@ struct dw_hdmi {
+ 	u8 i2c_clk_high;
+ 	u8 i2c_clk_low;
+ 	u8 reg_io_width;
++	unsigned int hpd_timeout_ms;
+ 	struct hdmi_data_info hdmi_data;
+ 	struct udevice *ddc_bus;
+ 	const struct dw_hdmi_phy_ops *ops;
+diff --git a/lib/efi_loader/efi_gop.c b/lib/efi_loader/efi_gop.c
+index 9403e096..28a9f4f9 100644
+--- a/lib/efi_loader/efi_gop.c
++++ b/lib/efi_loader/efi_gop.c
+@@ -7,11 +7,15 @@
+ 
+ #define LOG_CATEGORY LOGC_EFI
+ 
++#include <console.h>
+ #include <dm.h>
++#include <fs.h>
+ #include <efi_loader.h>
+ #include <log.h>
+ #include <malloc.h>
+ #include <mapmem.h>
++#include <memalign.h>
++#include <version_string.h>
+ #include <video.h>
+ 
+ static const efi_guid_t efi_gop_guid = EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID;
+@@ -38,6 +42,50 @@ struct efi_gop_obj {
+ 	void *fb;
+ };
+ 
++/*
++ * Capture the natural EFI graphics registration on the diagnostic SD.
++ * U-Boot's console may still be serial-only when the video probe fails.
++ */
++static void r5c_video_report(int probe, const struct efi_gop_obj *gop)
++{
++#if IS_ENABLED(CONFIG_ROCKCHIP_RK3568) && IS_ENABLED(CONFIG_CONSOLE_RECORD) && IS_ENABLED(CONFIG_FAT_WRITE)
++	const size_t capacity = 32768;
++	char *report;
++	loff_t written;
++	int len, line;
++
++	if (!of_machine_is_compatible("friendlyarm,nanopi-r5c"))
++		return;
++
++	report = memalign(ARCH_DMA_MINALIGN, capacity);
++	if (!report)
++		return;
++
++	len = snprintf(report, capacity, "%s\nvideo_probe=%d\n",
++		       version_string, probe);
++	if (gop)
++		len += snprintf(report + len, capacity - len,
++				"gop=%ux%u framebuffer=0x%llx size=%llu\n",
++				gop->info.width, gop->info.height,
++				(unsigned long long)gop->mode.fb_base,
++				(unsigned long long)gop->mode.fb_size);
++	else
++		len += snprintf(report + len, capacity - len, "gop=unavailable\n");
++
++	while (capacity - len > 256) {
++		line = console_record_readline(report + len, capacity - len - 1);
++		if (line < 0)
++			break;
++		len += line;
++		report[len++] = '\n';
++	}
++
++	if (!fs_set_blk_dev("mmc", "1:1", FS_TYPE_FAT))
++		fs_write("R5CVID.TXT", map_to_sysmem(report), 0, len, &written);
++	free(report);
++#endif
++}
++
+ static efi_status_t EFIAPI gop_query_mode(struct efi_gop *this, u32 mode_number,
+ 					  efi_uintn_t *size_of_info,
+ 					  struct efi_gop_mode_info **info)
+@@ -473,12 +521,15 @@ efi_status_t efi_gop_register(void)
+ 	u32 bpix, format, col, row;
+ 	u64 fb_base, fb_size;
+ 	efi_status_t ret;
++	int video_probe;
+ 	struct udevice *vdev;
+ 	struct video_priv *priv;
+ 	struct video_uc_plat *plat;
+ 
+ 	/* We only support a single video output device for now */
+-	if (uclass_first_device_err(UCLASS_VIDEO, &vdev)) {
++	video_probe = uclass_first_device_err(UCLASS_VIDEO, &vdev);
++	if (video_probe) {
++		r5c_video_report(video_probe, NULL);
+ 		debug("WARNING: No video device\n");
+ 		return EFI_SUCCESS;
+ 	}
+@@ -499,6 +550,7 @@ efi_status_t efi_gop_register(void)
+ 		break;
+ 	default:
+ 		/* So far, we only work in 16 or 32 bit mode */
++		r5c_video_report(-ENOTSUPP, NULL);
+ 		debug("WARNING: Unsupported video mode\n");
+ 		return EFI_SUCCESS;
+ 	}
+@@ -555,6 +607,7 @@ efi_status_t efi_gop_register(void)
+ 	gopobj->bpix = bpix;
+ 	gopobj->fb = map_sysmem(fb_base, fb_size);
+ 	gopobj->vdev = vdev;
++	r5c_video_report(0, gopobj);
+ 
+ 	return EFI_SUCCESS;
+ }
