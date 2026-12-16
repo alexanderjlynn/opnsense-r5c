@@ -113,7 +113,12 @@ echo "done"
 
 BOOT_SECTORS=${R5C_RELEASE_WORK:?}/boot-sectors.bin
 test "$(stat -f %z "$BOOT_SECTORS")" = 67108864
-cmp -n 66 -i 446 "$BOOT_SECTORS" "${ARMIMG}"
+partition_tables=$(mktemp -d)
+dd if="$BOOT_SECTORS" of="$partition_tables/seed" bs=1 skip=446 count=66 status=none
+dd if="${ARMIMG}" of="$partition_tables/image" bs=1 skip=446 count=66 status=none
+cmp "$partition_tables/seed" "$partition_tables/image"
+rm "$partition_tables/seed" "$partition_tables/image"
+rmdir "$partition_tables"
 dd if="$BOOT_SECTORS" of="${ARMIMG}" bs=1m count=64 conv=notrunc
-cmp -n 67108864 "$BOOT_SECTORS" "${ARMIMG}"
+dd if="${ARMIMG}" bs=1m count=64 status=none | cmp - "$BOOT_SECTORS"
 sign_image "${ARMIMG}"
