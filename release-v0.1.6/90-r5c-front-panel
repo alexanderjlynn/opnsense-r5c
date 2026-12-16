@@ -1,0 +1,16 @@
+#!/bin/sh
+
+# Snapshot evidence even if a device is absent. Keep the boot path independent
+# of the console and front panel.
+if mount -p | awk '$2 == "/boot/msdos" { mounted=1 } END { exit !mounted }'; then
+    /usr/local/sbin/r5c-console-status > /boot/msdos/R5CCON.TXT 2>&1
+fi
+
+for led in sys lan wan wl; do
+    if [ ! -c "/dev/led/r5c-$led" ]; then
+        logger -t r5c-leds "Missing /dev/led/r5c-$led"
+        exit 0
+    fi
+done
+
+/usr/sbin/daemon -P /var/run/r5c-leds.pid -S -T r5c-leds /usr/local/sbin/r5c-leds

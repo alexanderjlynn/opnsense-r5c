@@ -1,0 +1,20 @@
+#!/bin/sh
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
+export PATH
+
+date -u
+sysctl kern.boottime kern.console kern.vty
+echo '=== EFI loader ==='
+for key in console efi_max_resolution efi_fb_width efi_fb_height ukbd_load; do
+    value=$(kenv -q "$key") && printf '%s=%s\n' "$key" "$value"
+done
+echo '=== Consoles and front LEDs ==='
+ls -l /dev/console /dev/ttyv0 /dev/led/
+echo '=== USB devices and attachments ==='
+usbconfig list
+dmesg | grep -Ei 'VT[:(]|hdmi|efifb|framebuffer|ukbd|hkbd|kbdmux|xhci|gpioled'
+echo '=== LAN and DHCPv4 ==='
+ifconfig rge0
+sockstat -4 -l -P udp -p 67
+grep -E '^(interface=|dhcp-range=|no-dhcp-interface=)' /usr/local/etc/dnsmasq.conf

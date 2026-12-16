@@ -1,0 +1,6 @@
+#!/bin/sh
+
+# The daemon supervisor forwards SIGTERM and waits for the LED process.
+if [ -s /var/run/r5c-leds.pid ]; then
+    pkill -F /var/run/r5c-leds.pid -L -x daemon || true
+fi
